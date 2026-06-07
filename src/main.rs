@@ -3,6 +3,7 @@ use minifb::{Window, WindowOptions};
 const WIDTH: usize = 800;
 const HEIGHT: usize = 800;
 
+#[derive(Clone, Copy)]
 pub struct ScreenPoint {
     pub x: usize,
     pub y: usize,
@@ -12,17 +13,51 @@ impl ScreenPoint {
     pub fn new(x: usize, y: usize, z: f64) -> Self {
         Self {x, y, z}
     }
+
+    pub fn add(self, p: ScreenPoint) -> ScreenPoint {
+        ScreenPoint { x: self.x + p.x, y: self.y + p.y, z: self.z + p.z }
+    }
+
+    // pub fn negative(self) -> ScreenPoint {
+        // ScreenPoint { x: -self.x, y: -self.y, z: -self.z }
+    // }
 }
 
 #[derive(Clone, Copy)]
-pub struct Vector3f {
+pub struct Point {
     pub x: f64,
     pub y: f64,
     pub z: f64
 }
-impl Vector3f {
+impl Point {
     pub fn new(x: f64, y: f64, z: f64) -> Self {
         Self {x, y, z}
+    }
+}
+
+pub struct ScreenTriangle {
+    points: Vec<ScreenPoint>,
+    color: u32
+}
+impl ScreenTriangle {
+    pub fn new(v0: ScreenPoint, v1: ScreenPoint, v2: ScreenPoint, color: u32) -> Self {
+        Self {
+            points: vec![v0, v1, v2],
+            color
+        }
+    }
+}
+
+pub struct Triangle {
+    points: Vec<Point>,
+    color: u32
+}
+impl Triangle {
+    pub fn new(v0: Point, v1: Point, v2: Point, color: u32) -> Self {
+        Self {
+            points: vec![v0, v1, v2],
+            color
+        }
     }
 }
 
@@ -61,7 +96,7 @@ impl Screen {
     }
 
     pub fn write_pixel(&mut self, color: u32, p: ScreenPoint) {
-        if p.x > self.width || p.y > self.height { return; }
+        if p.x >= self.width || p.y >= self.height { return; }
         if self.z_buffer[p.y*self.width + p.x] < p.z {
             return;
         } else {
@@ -115,25 +150,80 @@ impl Screen {
             }
         }
     }
+
+    pub fn draw_triangle(&mut self, tri: ScreenTriangle) {
+        let min_x = tri.points[0].x.min(tri.points[1].x).min(tri.points[2].x);
+        let max_x = tri.points[0].x.max(tri.points[1].x).max(tri.points[2].x);
+
+        let min_y = tri.points[0].y.min(tri.points[1].y).min(tri.points[2].y);
+        let max_y = tri.points[0].y.max(tri.points[1].y).max(tri.points[2].y);
+
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let mut draw: bool = true;
+                for i in 0..3 {
+                    let start_point = tri.points[i];
+                    let end_point: ScreenPoint;
+                    if i == 2 {
+                        end_point = tri.points[0];
+                    } else {
+                        end_point = tri.points[i+1];
+                    }
+
+                    
+                    if !self.edge_check(start_point.x as i64, start_point.y as i64, 
+                        end_point.x as i64, end_point.y as i64, 
+                        x as i64, y as i64) 
+                    {
+                        draw = false;
+                    }
+                }
+
+                if draw {
+                    self.write_pixel(tri.color, ScreenPoint::new(x, y, tri.points[0].z));
+                }
+            }
+        }
+    }
+
+    pub fn edge_check(&self, startx: i64, starty: i64, endx: i64, endy: i64, pointx: i64, pointy: i64) -> bool {
+        let x = endx - startx; 
+        let y = endy - starty;
+
+        let px = pointx - startx;
+        let py = pointy - starty;
+
+        let cross = x*py - y*px;
+        if cross >= 0 {
+            return true;
+        } else {
+            return false;
+        }
+    }
 }
 
 fn main() {
 
-    let lines: Vec<Vec<Vector3f>> = vec![
-        vec![Vector3f {x: 0.5, y: 0.5, z: 1.0}, Vector3f {x: 0.5, y: -0.5, z: 1.0}],
-        vec![Vector3f {x: 0.5, y: -0.5, z: 1.0}, Vector3f {x: -0.5, y: -0.5, z: 1.0}],
-        vec![Vector3f {x: -0.5, y: -0.5, z: 1.0}, Vector3f {x: -0.5, y: 0.5, z: 1.0}],
-        vec![Vector3f {x: -0.5, y: 0.5, z: 1.0}, Vector3f {x: 0.5, y: 0.5, z: 1.0}],
+    let triangles: Vec<Triangle> = vec![
+       Triangle::new(
+            Point::new(0.5, 0.5, 1.0),
+            Point::new(0.5, -0.5, 1.0),
+            Point::new(-0.5, -0.5, 1.0),
+            0x00FF0000,
+        ) 
+        // vec![Point {x: 0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: -0.5, z: 1.0}],
+        // vec![Point {x: -0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: 0.5, z: 1.0}],
+        // vec![Point {x: -0.5, y: 0.5, z: 1.0}, Point {x: 0.5, y: 0.5, z: 1.0}],
 
-        vec![Vector3f {x: 0.5, y: 0.5, z: 1.5}, Vector3f {x: 0.5, y: -0.5, z: 1.5}],
-        vec![Vector3f {x: 0.5, y: -0.5, z: 1.5}, Vector3f {x: -0.5, y: -0.5, z: 1.5}],
-        vec![Vector3f {x: -0.5, y: -0.5, z: 1.5}, Vector3f {x: -0.5, y: 0.5, z: 1.5}],
-        vec![Vector3f {x: -0.5, y: 0.5, z: 1.5}, Vector3f {x: 0.5, y: 0.5, z: 1.5}],
+        // vec![Point {x: 0.5, y: 0.5, z: 1.5}, Point {x: 0.5, y: -0.5, z: 1.5}],
+        // vec![Point {x: 0.5, y: -0.5, z: 1.5}, Point {x: -0.5, y: -0.5, z: 1.5}],
+        // vec![Point {x: -0.5, y: -0.5, z: 1.5}, Point {x: -0.5, y: 0.5, z: 1.5}],
+        // vec![Point {x: -0.5, y: 0.5, z: 1.5}, Point {x: 0.5, y: 0.5, z: 1.5}],
 
-        vec![Vector3f {x: 0.5, y: 0.5, z: 1.0}, Vector3f {x: 0.5, y: 0.5, z: 1.5}],
-        vec![Vector3f {x: 0.5, y: -0.5, z: 1.0}, Vector3f {x: 0.5, y: -0.5, z: 1.5}],
-        vec![Vector3f {x: -0.5, y: -0.5, z: 1.0}, Vector3f {x: -0.5, y: -0.5, z: 1.5}],
-        vec![Vector3f {x: -0.5, y: 0.5, z: 1.0}, Vector3f {x: -0.5, y: 0.5, z: 1.5}],
+        // vec![Point {x: 0.5, y: 0.5, z: 1.0}, Point {x: 0.5, y: 0.5, z: 1.5}],
+        // vec![Point {x: 0.5, y: -0.5, z: 1.0}, Point {x: 0.5, y: -0.5, z: 1.5}],
+        // vec![Point {x: -0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: -0.5, z: 1.5}],
+        // vec![Point {x: -0.5, y: 0.5, z: 1.0}, Point {x: -0.5, y: 0.5, z: 1.5}],
     ];
 
 
@@ -143,14 +233,8 @@ fn main() {
 
     while s.window.is_open() {
         s.clear();
-        for line in &lines {
-            let mut start = line[0];
-            let mut end = line[1];
-
-            start.x = start.x - 0.4 + (frame as f64) / 1000.0;
-            end.x = end.x - 0.4 + (frame as f64) / 1000.0;
-
-            s.draw_line(0x00FF0000, screen(project(start)), screen(project(end)));
+        for triangle in &triangles {
+            s.draw_triangle(triangle_to_screen(&project_triangle(triangle)));
         }
 
         s.render();
@@ -160,7 +244,7 @@ fn main() {
 }
 
 // -1..1 -> screen coords
-pub fn screen(p: Vector3f) -> ScreenPoint {
+pub fn point_to_screen(p: Point) -> ScreenPoint {
     ScreenPoint::new(
         (WIDTH as f64 * (p.x + 1.0) / 2.0) as usize - 1,
         (HEIGHT as f64 * (1.0 - p.y) / 2.0) as usize - 1,
@@ -168,6 +252,19 @@ pub fn screen(p: Vector3f) -> ScreenPoint {
     )
 }
 
-pub fn project(v: Vector3f) -> Vector3f {
-    return Vector3f::new(v.x / v.z, v.y / v.z, v.z);
+pub fn triangle_to_screen(tri: &Triangle) -> ScreenTriangle {
+    ScreenTriangle::new(point_to_screen(tri.points[0]), point_to_screen(tri.points[1]), point_to_screen(tri.points[2]), tri.color)
+}
+
+pub fn project(v: Point) -> Point {
+    return Point::new(v.x / v.z, v.y / v.z, v.z);
+}
+
+pub fn project_triangle(t: &Triangle) -> Triangle {
+    Triangle::new(
+        Point::new(t.points[0].x / t.points[0].z, t.points[0].y / t.points[0].z, t.points[0].z),
+        Point::new(t.points[1].x / t.points[1].z, t.points[1].y / t.points[1].z, t.points[1].z),
+        Point::new(t.points[2].x / t.points[2].z, t.points[2].y / t.points[2].z, t.points[2].z),
+        t.color
+    )
 }
