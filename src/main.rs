@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use minifb::{Window, WindowOptions};
 
 const WIDTH: usize = 800;
@@ -13,14 +15,6 @@ impl ScreenPoint {
     pub fn new(x: usize, y: usize, z: f64) -> Self {
         Self {x, y, z}
     }
-
-    pub fn add(self, p: ScreenPoint) -> ScreenPoint {
-        ScreenPoint { x: self.x + p.x, y: self.y + p.y, z: self.z + p.z }
-    }
-
-    // pub fn negative(self) -> ScreenPoint {
-        // ScreenPoint { x: -self.x, y: -self.y, z: -self.z }
-    // }
 }
 
 #[derive(Clone, Copy)]
@@ -159,8 +153,11 @@ impl Screen {
         let max_y = tri.points[0].y.max(tri.points[1].y).max(tri.points[2].y);
 
         for y in min_y..=max_y {
+            let triangle_cross = cross(tri.points[0].x as i64, tri.points[0].y as i64, tri.points[1].x as i64, tri.points[1].y as i64, tri.points[2].x as i64, tri.points[2].y as i64);
+
             for x in min_x..=max_x {
                 let mut draw: bool = true;
+                let mut barycentrics: Vec<f64> = vec![0.0; 3];
                 for i in 0..3 {
                     let start_point = tri.points[i];
                     let end_point: ScreenPoint;
@@ -169,70 +166,93 @@ impl Screen {
                     } else {
                         end_point = tri.points[i+1];
                     }
-
                     
-                    if !self.edge_check(start_point.x as i64, start_point.y as i64, 
+                    let point_cross = cross(start_point.x as i64, start_point.y as i64, 
                         end_point.x as i64, end_point.y as i64, 
-                        x as i64, y as i64) 
-                    {
-                        draw = false;
+                        x as i64, y as i64);
+                    
+                    if triangle_cross > 0 {
+                        if point_cross < 0 {
+                            draw = false;
+                        }
+                    } else {
+                        if point_cross > 0 {
+                            draw = false;
+                        }
+                    }
+
+                    if i == 0 {
+                        barycentrics[2] = point_cross as f64 / triangle_cross as f64;
+                    } else {
+                        barycentrics[i-1] = point_cross as f64 / triangle_cross as f64;
                     }
                 }
 
                 if draw {
-                    self.write_pixel(tri.color, ScreenPoint::new(x, y, tri.points[0].z));
+                    let mut interpolated_z: f64 = 0.0;
+                    for i in 0..3 {
+                        interpolated_z += barycentrics[i] * tri.points[i].z;
+                    }
+
+                    self.write_pixel(tri.color, ScreenPoint::new(x, y, interpolated_z));
                 }
             }
         }
     }
 
-    pub fn edge_check(&self, startx: i64, starty: i64, endx: i64, endy: i64, pointx: i64, pointy: i64) -> bool {
-        let x = endx - startx; 
-        let y = endy - starty;
-
-        let px = pointx - startx;
-        let py = pointy - starty;
-
-        let cross = x*py - y*px;
-        if cross >= 0 {
-            return true;
-        } else {
-            return false;
-        }
-    }
 }
 
 fn main() {
-
-    let triangles: Vec<Triangle> = vec![
-       Triangle::new(
-            Point::new(0.5, 0.5, 1.0),
-            Point::new(0.5, -0.5, 1.0),
-            Point::new(-0.5, -0.5, 1.0),
-            0x00FF0000,
-        ) 
-        // vec![Point {x: 0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: -0.5, z: 1.0}],
-        // vec![Point {x: -0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: 0.5, z: 1.0}],
-        // vec![Point {x: -0.5, y: 0.5, z: 1.0}, Point {x: 0.5, y: 0.5, z: 1.0}],
-
-        // vec![Point {x: 0.5, y: 0.5, z: 1.5}, Point {x: 0.5, y: -0.5, z: 1.5}],
-        // vec![Point {x: 0.5, y: -0.5, z: 1.5}, Point {x: -0.5, y: -0.5, z: 1.5}],
-        // vec![Point {x: -0.5, y: -0.5, z: 1.5}, Point {x: -0.5, y: 0.5, z: 1.5}],
-        // vec![Point {x: -0.5, y: 0.5, z: 1.5}, Point {x: 0.5, y: 0.5, z: 1.5}],
-
-        // vec![Point {x: 0.5, y: 0.5, z: 1.0}, Point {x: 0.5, y: 0.5, z: 1.5}],
-        // vec![Point {x: 0.5, y: -0.5, z: 1.0}, Point {x: 0.5, y: -0.5, z: 1.5}],
-        // vec![Point {x: -0.5, y: -0.5, z: 1.0}, Point {x: -0.5, y: -0.5, z: 1.5}],
-        // vec![Point {x: -0.5, y: 0.5, z: 1.0}, Point {x: -0.5, y: 0.5, z: 1.5}],
-    ];
-
+    let mut frame: usize = 0;
 
     let mut s = Screen::new(WIDTH, HEIGHT);
 
-    let mut frame: usize = 0;
-
     while s.window.is_open() {
         s.clear();
+        
+        // AI used to gen these bc im lazy an don wanna type allat
+
+        let t = (frame as f64) * 0.01 - 2.0; // move from left to right
+
+        let vertices = [
+            Point::new(-0.5 + t, -0.5 + t, 1.0), // 0
+            Point::new( 0.5 + t, -0.5 + t, 1.0), // 1
+            Point::new( 0.5 + t,  0.5 + t, 1.0), // 2
+            Point::new(-0.5 + t,  0.5 + t, 1.0), // 3
+
+            Point::new(-0.5 + t, -0.5 + t, 2.0), // 4
+            Point::new( 0.5 + t, -0.5 + t, 2.0), // 5
+            Point::new( 0.5 + t,  0.5 + t, 2.0), // 6
+            Point::new(-0.5 + t,  0.5 + t, 2.0), // 7
+        ];
+
+        let triangles = vec![
+            // Front (red)
+            Triangle::new(vertices[0], vertices[1], vertices[2], 0x00FF0000),
+            Triangle::new(vertices[0], vertices[2], vertices[3], 0x00FF0000),
+
+            // Back (green)
+            Triangle::new(vertices[5], vertices[4], vertices[7], 0x0000FF00),
+            Triangle::new(vertices[5], vertices[7], vertices[6], 0x0000FF00),
+
+            // Left (blue)
+            Triangle::new(vertices[4], vertices[0], vertices[3], 0x000000FF),
+            Triangle::new(vertices[4], vertices[3], vertices[7], 0x000000FF),
+
+            // Right (yellow)
+            Triangle::new(vertices[1], vertices[5], vertices[6], 0x00FFFF00),
+            Triangle::new(vertices[1], vertices[6], vertices[2], 0x00FFFF00),
+
+            // Top (magenta)
+            Triangle::new(vertices[3], vertices[2], vertices[6], 0x00FF00FF),
+            Triangle::new(vertices[3], vertices[6], vertices[7], 0x00FF00FF),
+
+            // Bottom (cyan)
+            Triangle::new(vertices[4], vertices[5], vertices[1], 0x0000FFFF),
+            Triangle::new(vertices[4], vertices[1], vertices[0], 0x0000FFFF),
+        ];
+
+
         for triangle in &triangles {
             s.draw_triangle(triangle_to_screen(&project_triangle(triangle)));
         }
@@ -240,14 +260,16 @@ fn main() {
         s.render();
         
         frame += 1;
+
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
 // -1..1 -> screen coords
 pub fn point_to_screen(p: Point) -> ScreenPoint {
     ScreenPoint::new(
-        (WIDTH as f64 * (p.x + 1.0) / 2.0) as usize - 1,
-        (HEIGHT as f64 * (1.0 - p.y) / 2.0) as usize - 1,
+        (WIDTH as f64 * (p.x + 1.0) / 2.0) as usize,
+        (HEIGHT as f64 * (1.0 - p.y) / 2.0) as usize,
         p.z
     )
 }
@@ -267,4 +289,14 @@ pub fn project_triangle(t: &Triangle) -> Triangle {
         Point::new(t.points[2].x / t.points[2].z, t.points[2].y / t.points[2].z, t.points[2].z),
         t.color
     )
+}
+
+pub fn cross(startx: i64, starty: i64, endx: i64, endy: i64, pointx: i64, pointy: i64) -> i64 {
+    let x = endx - startx; 
+    let y = endy - starty;
+
+    let px = pointx - startx;
+    let py = pointy - starty;
+
+    return x*py - y*px;
 }
