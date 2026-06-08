@@ -152,12 +152,19 @@ impl Screen {
         let min_y = tri.points[0].y.min(tri.points[1].y).min(tri.points[2].y);
         let max_y = tri.points[0].y.max(tri.points[1].y).max(tri.points[2].y);
 
+        // triangle's quad area
+        let triangle_cross = cross(tri.points[0].x as i64, tri.points[0].y as i64, tri.points[1].x as i64, tri.points[1].y as i64, tri.points[2].x as i64, tri.points[2].y as i64);
+
         for y in min_y..=max_y {
-            let triangle_cross = cross(tri.points[0].x as i64, tri.points[0].y as i64, tri.points[1].x as i64, tri.points[1].y as i64, tri.points[2].x as i64, tri.points[2].y as i64);
+            // prevent checking points after passing the triangle on that row
+            let mut crossed = false;
 
             for x in min_x..=max_x {
+
                 let mut draw: bool = true;
                 let mut barycentrics: Vec<f64> = vec![0.0; 3];
+
+                // loop through triangle vertices
                 for i in 0..3 {
                     let start_point = tri.points[i];
                     let end_point: ScreenPoint;
@@ -180,7 +187,8 @@ impl Screen {
                             draw = false;
                         }
                     }
-
+                    
+                    // create list of barycentrics for each vertex
                     if i == 0 {
                         barycentrics[2] = point_cross as f64 / triangle_cross as f64;
                     } else {
@@ -194,7 +202,14 @@ impl Screen {
                         interpolated_z += barycentrics[i] * tri.points[i].z;
                     }
 
+                    crossed = true;
+
                     self.write_pixel(tri.color, ScreenPoint::new(x, y, interpolated_z));
+                } else {
+                    // if already passed the triangle for this row, dont continue
+                    if crossed {
+                        break;
+                    }
                 }
             }
         }
@@ -206,6 +221,8 @@ fn main() {
     let mut frame: usize = 0;
 
     let mut s = Screen::new(WIDTH, HEIGHT);
+
+    s.window.set_target_fps(60);
 
     while s.window.is_open() {
         s.clear();
